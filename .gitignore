@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.vsix
+.vitest/
+coverage/
+*.log
+.ag-test-user/
+.editor-test/

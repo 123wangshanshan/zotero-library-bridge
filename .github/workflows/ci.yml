@@ -1,0 +1,42 @@
+name: CI
+
+# 公开仓库的每次推送和 Pull Request 都执行同一套离线验证。
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+# 默认只授予读取源码所需的最小权限。
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Type check, test and bundle
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      # 固定主版本可获得 GitHub 官方维护的安全更新。
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Node 24 与本地验收环境一致；npm 缓存只影响安装耗时，不改变依赖版本。
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # npm ci 严格使用 package-lock.json，避免 CI 与本地解析出不同依赖。
+      - name: Install dependencies
+        run: npm ci
+
+      # verify 依次执行 tsc、离线 Vitest 和 esbuild；不访问用户 Zotero。
+      - name: Verify extension
+        run: npm run verify
+
+      # VSIX 打包验证清单、忽略规则和运行时产物是否完整。
+      - name: Package VSIX
+        run: npm run package

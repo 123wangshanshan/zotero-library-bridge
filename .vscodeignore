@@ -1,0 +1,16 @@
+.git/**
+.github/**
+.ag-test-user/**
+.editor-test/**
+.gitignore
+src/**
+test/**
+node_modules/**
+docs/**
+dist/**/*.zip
+dist/**/*.vsix
+**/*.map
+tsconfig.json
+esbuild.mjs
+vitest.config.ts
+package-lock.json
