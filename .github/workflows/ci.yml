@@ -20,11 +20,11 @@ jobs:
     steps:
       # 固定主版本可获得 GitHub 官方维护的安全更新。
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Node 24 与本地验收环境一致；npm 缓存只影响安装耗时，不改变依赖版本。
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
