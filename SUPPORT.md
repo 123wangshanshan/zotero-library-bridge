@@ -19,4 +19,4 @@
 - Zotero 云端 API 或群组文库。
 - 远程 SSH、容器或 Web 编辑器访问桌面 Zotero。
 - 在扩展中修改 Zotero 元数据、集合、标签、笔记、批注或附件。
-- 修改、复制或重新组织 Zotero PDF 文件。
+- 修改、复制或重新组织 Zotero 附件。

@@ -1,8 +1,8 @@
 {
   "name": "zotero-library-bridge",
   "displayName": "Zotero Library Bridge",
-  "description": "在 VS Code 与兼容编辑器中只读浏览 Zotero 多级文献集、中文翻译字段、期刊指标和本地 PDF。",
-  "version": "1.3.0",
+  "description": "在 VS Code 与兼容编辑器中只读浏览 Zotero 文献、中文翻译、期刊指标和全部本地附件。",
+  "version": "1.4.0",
   "publisher": "myfhs",
   "license": "MIT",
   "repository": {
@@ -26,6 +26,8 @@
     "vscode",
     "reference",
     "pdf",
+    "attachments",
+    "excel",
     "文献"
   ],
   "main": "./dist/extension.js",
@@ -39,6 +41,7 @@
     "onCommand:antigravityZotero.refresh",
     "onCommand:antigravityZotero.search",
     "onCommand:antigravityZotero.filterTags",
+    "onCommand:antigravityZotero.openAttachment",
     "onCommand:antigravityZotero.openPdf",
     "onCommand:antigravityZotero.setup",
     "onCommand:antigravityZotero.diagnostics"
@@ -56,7 +59,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify": "npm run check && npm run test && npm run compile",
-    "package": "npm run verify && vsce package --out dist/zotero-library-bridge-1.3.0.vsix"
+    "package": "npm run verify && vsce package --out dist/zotero-library-bridge-1.4.0.vsix"
   },
   "contributes": {
     "viewsContainers": {
@@ -110,8 +113,13 @@
         "icon": "$(clear-all)"
       },
       {
+        "command": "antigravityZotero.openAttachment",
+        "title": "打开 Zotero 附件",
+        "icon": "$(go-to-file)"
+      },
+      {
         "command": "antigravityZotero.openPdf",
-        "title": "在编辑器中打开 PDF",
+        "title": "打开 Zotero PDF（兼容命令）",
         "icon": "$(file-pdf)"
       },
       {
@@ -175,7 +183,7 @@
       ],
       "view/item/context": [
         {
-          "command": "antigravityZotero.openPdf",
+          "command": "antigravityZotero.openAttachment",
           "when": "view == antigravityZotero.library && viewItem == zoteroItem",
           "group": "inline@1"
         },
@@ -236,7 +244,7 @@
         "antigravityZotero.showItemsWithoutPdf": {
           "type": "boolean",
           "default": true,
-          "description": "是否显示没有 PDF 附件的文献。"
+          "description": "兼容设置：是否显示没有 PDF 附件的文献；无论该值如何，已显示文献的全部格式附件都会出现在详情中。"
         },
         "antigravityZotero.pdfViewType": {
           "type": "string",

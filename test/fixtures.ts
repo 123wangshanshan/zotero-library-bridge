@@ -13,3 +13,7 @@ export function makeItem(key: string, overrides: Partial<ZoteroItemData> = {}): 
 export function makePdf(key: string, parentItem: string, filename = `${key}.pdf`): ZoteroItem {
   return makeItem(key, { itemType: "attachment", title: filename, filename, parentItem, contentType: "application/pdf", collections: [] }); // 构造 PDF；业务=测试附件索引，范围=key/parent/filename，默认=key.pdf，影响=父项决定有 PDF 判断。
 }
+
+export function makeAttachment(key: string, parentItem: string, filename: string, contentType: string, linkMode = "imported_file"): ZoteroItem {
+  return makeItem(key, { itemType: "attachment", title: filename, filename, parentItem, contentType, linkMode, collections: [] }); // 构造通用附件；业务=测试 Office、文本、HTML 和媒体识别，范围=key/父键/文件名/MIME/链接模式，默认=导入文件，影响=只生成内存对象。
+}

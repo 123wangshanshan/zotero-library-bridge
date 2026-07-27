@@ -24,5 +24,5 @@
 - 扩展仅连接 `127.0.0.1`、`localhost` 或 `::1` 的 Zotero 本地 API。
 - 所有 Zotero API 请求固定为 GET。
 - 扩展不读取或修改 `zotero.sqlite`。
-- 扩展不上传文献、摘要、批注、标签或 PDF。
+- 扩展不上传文献、摘要、批注、标签或任何附件。
 - 本地缓存位于编辑器分配的扩展 `globalStorage`。

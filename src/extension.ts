@@ -2,12 +2,12 @@
 import { spawn } from "node:child_process"; // 引入进程 API；业务=按用户配置启动 Zotero，范围=本地可执行文件，默认=无，影响=不提升权限。
 import { access } from "node:fs/promises"; // 引入路径检查；业务=启动前验证 exe，范围=只读 access，默认=无，影响=不修改文件。
 import * as vscode from "vscode"; // 引入扩展宿主 API；业务=注册命令与视图，范围=VS Code兼容 API，默认=无，影响=Antigravity与VS Code共用主入口。
+import { AttachmentService } from "./attachmentService"; // 引入附件服务；业务=解析并打开全部 Zotero 附件，范围=内部模块，默认=无，影响=PDF专用与其他格式共用路径缓存。
 import { DetailsViewProvider } from "./detailsView"; // 引入详情视图；业务=显示元数据附件笔记批注，范围=内部模块，默认=无，影响=单击树节点更新。
 import { effectiveExecutablePath, effectiveStyleDataPath, offerFirstRunSetup, refreshDiscoveredEnvironment, runSetupWizard, showDiagnostics, type EnvironmentState, type SetupDependencies } from "./editorSetup"; // 引入环境控制；业务=自动发现、向导和诊断，范围=内部模块，默认=无，影响=不硬编码用户路径。
 import { JournalMetricsService } from "./journalMetrics"; // 引入期刊指标服务；业务=只读解析 Zotero Style JSON，范围=内部模块，默认=无，影响=不访问 zotero.sqlite。
 import { LibraryCache } from "./libraryCache"; // 引入缓存；业务=离线启动和路径持久化，范围=globalStorage JSON，默认=无，影响=不写 Zotero。
 import { LibraryRepository } from "./libraryRepository"; // 引入仓库；业务=集中管理文库状态，范围=内部模块，默认=无，影响=树与详情共用快照。
-import { PdfService } from "./pdfService"; // 引入 PDF 服务；业务=打开本地附件，范围=内部模块，默认=无，影响=回退默认编辑器。
 import { itemFromTreeArgument, type TreePreferences, type ZoteroTreeNode, ZoteroTreeProvider } from "./treeProvider"; // 引入树与参数转换；业务=导航和命令上下文，范围=内部模块，默认=无，影响=不修改现有 Zotero 插件。
 import type { SortMode, ZoteroItem } from "./types"; // 引入条目和排序类型；业务=命令参数安全，范围=类型导入，默认=无，影响=编译期约束。
 import { ZoteroLocalApiClient } from "./zoteroApi"; // 引入 loopback 客户端；业务=只读 GET Zotero，范围=内部模块，默认=无，影响=绕过系统代理。
@@ -26,14 +26,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const api = new ZoteroLocalApiClient(baseUrl); // 创建客户端；参数业务=强制本地无代理，范围=baseUrl，默认=无，影响=非 loopback 配置会拒绝激活。
   const repository = new LibraryRepository(api); // 创建仓库；参数业务=维护原子快照，范围=API 客户端，默认=无，影响=所有视图共享状态。
   const cache = new LibraryCache(context.globalStorageUri.fsPath); // 创建缓存；参数业务=离线树和路径，范围=扩展专属目录，默认=无，影响=不写工作区。
-  const persistCache = async (): Promise<void> => { // 定义缓存保存器；业务=统一错误处理，范围=无参异步函数，默认=无，影响=失败只写日志。
-    try {
-      await cache.save(repository.createSnapshot()); // 保存快照；参数业务=持久化当前文库，范围=LibrarySnapshot，默认=无，影响=写 globalStorage JSON。
-    } catch (error) {
-      output.appendLine(`[${new Date().toISOString()}] 缓存保存失败：${error instanceof Error ? error.stack ?? error.message : String(error)}`); // 写缓存错误；参数业务=便于诊断磁盘问题，范围=字符串，默认=无，影响=不阻断在线浏览。
-    }
+  let cacheWriteQueue = Promise.resolve(); // 创建缓存队列；业务=多个附件并行解析时串行落盘，范围=Promise<void>，默认=已完成，影响=避免竞争同一临时文件。
+  const persistCache = (): Promise<void> => { // 定义缓存保存器；业务=统一排队和错误处理，范围=无参函数，默认=无，影响=失败只写日志且不阻断后续任务。
+    cacheWriteQueue = cacheWriteQueue.then(async () => { // 追加任务；业务=前一次 rename 完成后再写，范围=异步回调，默认=无，影响=附件越多只增加顺序磁盘写入。
+      try {
+        await cache.save(repository.createSnapshot()); // 保存快照；参数业务=持久化当前文库和已解析路径，范围=LibrarySnapshot，默认=无，影响=写 globalStorage JSON。
+      } catch (error) {
+        output.appendLine(`[${new Date().toISOString()}] 缓存保存失败：${error instanceof Error ? error.stack ?? error.message : String(error)}`); // 写缓存错误；参数业务=便于诊断磁盘问题，范围=字符串，默认=无，影响=队列保持可继续执行。
+      }
+    }); // 结束队列追加；参数业务=只串行缓存任务，范围=Promise链，默认=无，影响=不串行 API 或 stat。
+    return cacheWriteQueue; // 返回当前队列尾；业务=调用方等待本次路径落盘，范围=Promise<void>，默认=无，影响=确认后再渲染详情。
   }; // 结束缓存保存器。
-  const pdfService = new PdfService(api, repository, persistCache); // 创建 PDF 服务；参数业务=解析路径并持久化，范围=客户端/仓库/回调，默认=无，影响=不复制附件。
+  const attachmentService = new AttachmentService(api, repository, persistCache); // 创建附件服务；参数业务=解析全部格式并持久化路径，范围=客户端/仓库/回调，默认=无，影响=不复制附件。
   const preferences = (): TreePreferences => ({ // 定义树偏好；业务=设置变化即时反映，范围=TreePreferences，默认=无，影响=每次取子节点读取配置。
     showItemsWithoutPdf: configuration().get<boolean>("showItemsWithoutPdf", true), // 无 PDF 开关；业务=控制条目可见，范围=布尔值，默认=true，影响=false 时使用附件索引过滤。
     sortMode: configuration().get<SortMode>("defaultSort", "yearDesc") // 排序；业务=控制文献顺序，范围=SortMode，默认=yearDesc，影响=不改变 Zotero。
@@ -43,7 +47,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     () => effectiveStyleDataPath(environmentState), // 路径读取器；业务=显式设置优先并自动发现，范围=绝对JSON路径/空，默认=""，影响=每次选文献读取当前有效路径。
     (message) => output.appendLine(`[${new Date().toISOString()}] Zotero Style 指标读取失败：${message}`) // 错误记录器；业务=诊断文件缺失或损坏，范围=字符串，默认=无，影响=只写输出通道不弹窗。
   );
-  const detailsProvider = new DetailsViewProvider(repository, pdfService, journalMetrics); // 创建详情；参数业务=选择后显示摘要、附件、指标及其他元数据，范围=仓库/PDF/指标服务，默认=无，影响=只读 Webview。
+  const detailsProvider = new DetailsViewProvider(repository, attachmentService, journalMetrics); // 创建详情；参数业务=选择后显示摘要、全部附件、指标及其他元数据，范围=仓库/附件/指标服务，默认=无，影响=只读 Webview。
 
   const detailsRegistration = vscode.window.registerWebviewViewProvider("antigravityZotero.details", detailsProvider, { webviewOptions: { retainContextWhenHidden: true } }); // 注册详情视图；参数业务=活动栏内嵌详情，范围=view ID/provider/options，默认=不保留，影响=true 切换活动栏不丢当前 HTML。
   const treeView = vscode.window.createTreeView<ZoteroTreeNode>("antigravityZotero.library", { treeDataProvider: treeProvider, showCollapseAll: true, canSelectMany: false }); // 注册文库树；参数业务=多级导航，范围=view ID/options，默认=无，影响=单选保证详情上下文唯一。
@@ -118,13 +122,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     treeProvider.clearFilters(); // 清空搜索标签；参数=无，默认=无，影响=树立即刷新。
     await updateContexts(); // 隐藏清除按钮；参数=无，默认=无，影响=上下文变 false。
   });
-  register("antigravityZotero.openPdf", async (argument?: unknown) => { // 注册 PDF 命令；参数业务=树菜单或命令面板打开，范围=未知参数，默认=undefined，影响=只读本地文件。
+  register("antigravityZotero.openAttachment", async (argument?: unknown) => { // 注册附件命令；参数业务=树菜单或命令面板打开全部格式，范围=未知参数，默认=undefined，影响=只读本地文件或网页。
     const item = itemFromTreeArgument(argument as ZoteroTreeNode | ZoteroItem | undefined) ?? detailsProvider.selectedItem; // 解析上下文；参数业务=优先菜单条目，其次当前详情，范围=联合类型，默认=undefined，影响=非文献参数不会误开。
     if (!item) {
       void vscode.window.showInformationMessage("请先在 Zotero 文献库中选择一篇文献。"); // 提示选择；参数业务=命令面板无上下文，范围=字符串，默认=无，影响=不报错。
       return; // 结束；业务=避免空附件查询，范围=当前处理器，默认=无，影响=无副作用。
     }
-    await pdfService.openItemPdf(item); // 打开 PDF；参数业务=多个附件时选择，范围=ZoteroItem，默认=无，影响=只读打开。
+    await attachmentService.openItemAttachment(item); // 打开附件；参数业务=多个附件时显示类型选择，范围=ZoteroItem，默认=无，影响=只读打开。
+  });
+  register("antigravityZotero.openPdf", async (argument?: unknown) => { // 注册旧 PDF 命令；参数业务=兼容1.3.0快捷键和命令ID，范围=未知参数，默认=undefined，影响=只筛选 PDF。
+    const item = itemFromTreeArgument(argument as ZoteroTreeNode | ZoteroItem | undefined) ?? detailsProvider.selectedItem; // 解析上下文；参数业务=优先菜单条目，其次当前详情，范围=联合类型，默认=undefined，影响=非文献参数不会误开。
+    if (!item) {
+      void vscode.window.showInformationMessage("请先在 Zotero 文献库中选择一篇文献。"); // 提示选择；参数业务=旧命令无上下文时反馈，范围=字符串，默认=无，影响=不报错。
+      return; // 结束；业务=避免空 PDF 查询，范围=当前处理器，默认=无，影响=无副作用。
+    }
+    await attachmentService.openItemPdf(item); // 打开 PDF；参数业务=保持旧行为，范围=ZoteroItem，默认=无，影响=只读打开。
   });
   register("antigravityZotero.openInZotero", async (argument?: unknown) => { // 注册 Zotero 定位；参数业务=聚焦原条目，范围=未知参数，默认=undefined，影响=调用 zotero URI。
     const item = itemFromTreeArgument(argument as ZoteroTreeNode | ZoteroItem | undefined) ?? detailsProvider.selectedItem; // 解析文献；参数业务=菜单或详情，范围=联合类型，默认=undefined，影响=无条目时提示。

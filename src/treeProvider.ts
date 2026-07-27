@@ -1,5 +1,6 @@
 // treeProvider.ts | 将 Zotero 文献集、虚拟目录和文献呈现为 VS Code兼容 TreeView | Codex | 2026-07-26
 import * as vscode from "vscode"; // 引入扩展宿主 API；业务=创建树节点和事件，范围=VS Code兼容 API，默认=无，影响=仅在扩展宿主运行。
+import { isPdfAttachment } from "./attachmentModel"; // 引入 PDF 识别函数；业务=悬停提示区分总附件与 PDF，范围=内部纯函数，默认=无，影响=非 PDF 也计入总数。
 import { creatorText, itemOriginalTitle, itemPublication, itemTitle, itemTranslatedTitle, itemYear } from "./libraryModel"; // 引入展示函数；业务=统一中文主标题、英文原文及其他元数据，范围=内部模块，默认=无，影响=树与详情口径一致。
 import type { LibraryRepository } from "./libraryRepository"; // 引入仓库类型；业务=读取文库状态，范围=类型导入，默认=无，影响=运行时由构造参数注入。
 import type { FilterState, SortMode, ZoteroCollection, ZoteroItem } from "./types"; // 引入数据类型；业务=约束节点与筛选，范围=类型导入，默认=无，影响=编译期安全。
@@ -90,7 +91,7 @@ export class ZoteroTreeProvider implements vscode.TreeDataProvider<ZoteroTreeNod
       item.id = element.id; // 设置集合 ID；业务=刷新保留展开，范围=collection key，默认=自动，影响=目录重命名不改变身份。
       item.description = typeof element.collection.meta.numItems === "number" ? `${element.collection.meta.numItems} 项` : undefined; // 显示 Zotero 统计；业务=核对目录规模，范围=数字/undefined，默认=undefined，影响=不触发额外请求。
       item.iconPath = new vscode.ThemeIcon("folder-library"); // 使用目录图标；参数业务=表明文献集，范围=Codicon ID，默认=无，影响=适配主题。
-      item.contextValue = "zoteroCollection"; // 设置上下文；业务=隔离文献菜单，范围=固定字符串，默认=无，影响=不显示打开 PDF。
+      item.contextValue = "zoteroCollection"; // 设置上下文；业务=隔离文献菜单，范围=固定字符串，默认=无，影响=不显示打开附件。
       item.tooltip = element.collection.data.name; // 显示完整名称；业务=窄侧栏可读，范围=字符串，默认=无，影响=悬停可见未截断文本。
       return item; // 返回集合节点；业务=渲染多级目录，范围=TreeItem，默认=无，影响=无点击命令。
     }
@@ -103,7 +104,7 @@ export class ZoteroTreeProvider implements vscode.TreeDataProvider<ZoteroTreeNod
     item.id = element.id; // 设置节点 ID；业务=允许同一文献在多个目录重复，范围=父节点+item key，默认=自动，影响=不同目录选择互不覆盖。
     item.description = description || undefined; // 设置描述；业务=显示年份期刊，范围=字符串/undefined，默认=undefined，影响=缺失时不留空点。
     item.iconPath = new vscode.ThemeIcon("book"); // 使用文献图标；参数业务=与目录区分，范围=Codicon ID，默认=无，影响=主题自适应。
-    item.contextValue = "zoteroItem"; // 设置上下文；业务=启用 PDF/Zotero/DOI 菜单，范围=固定字符串，默认=无，影响=package when 条件命中。
+    item.contextValue = "zoteroItem"; // 设置上下文；业务=启用附件/Zotero/DOI 菜单，范围=固定字符串，默认=无，影响=package when 条件命中。
     item.tooltip = this.createItemTooltip(element.item); // 生成完整提示；参数业务=窄侧栏查看元数据，范围=ZoteroItem，默认=无，影响=不发网络请求。
     return item; // 返回文献节点；业务=供树渲染与选择，范围=TreeItem，默认=无，影响=详情由 selection 事件更新。
   }
@@ -166,7 +167,9 @@ export class ZoteroTreeProvider implements vscode.TreeDataProvider<ZoteroTreeNod
     if (item.data.DOI) {
       tooltip.appendMarkdown(`DOI：${this.escapeMarkdown(item.data.DOI)}\n\n`); // 添加 DOI；参数业务=唯一标识核对，范围=转义文本，默认=无，影响=不自动生成链接。
     }
-    tooltip.appendMarkdown(`附件：${this.repository.getAttachments(item.key).filter((attachment) => attachment.data.contentType === "application/pdf").length} 个 PDF`); // 添加 PDF 数量；参数业务=打开前预判，范围=非负整数，默认=0，影响=使用已加载附件索引。
+    const attachments = this.repository.getAttachments(item.key); // 读取附件；业务=悬停显示全部格式总数，范围=附件数组，默认=[]，影响=使用已加载索引不发请求。
+    const pdfCount = attachments.filter(isPdfAttachment).length; // 统计 PDF；业务=保留论文阅读预判，范围=非负整数，默认=0，影响=其他格式仍计入总数。
+    tooltip.appendMarkdown(`附件：${attachments.length} 个${pdfCount > 0 ? `（其中 PDF ${pdfCount} 个）` : ""}`); // 添加附件数量；参数业务=同时显示总数和 PDF 数，范围=Markdown文本，默认=0个，影响=打开前即可判断。
     return tooltip; // 返回提示；业务=TreeItem 渲染，范围=MarkdownString，默认=无，影响=无网络请求。
   }
 

@@ -28,7 +28,7 @@
 
 若系统代理干扰 `localhost`，保持默认 `127.0.0.1`。扩展本身使用 Node loopback 直连，不经过代理。
 
-## 3. 能显示文献但不能打开 PDF
+## 3. 能显示文献但不能打开附件
 
 1. 在详情中查看附件路径是否存在。
 2. 点击“复制附件地址”，在文件资源管理器中确认文件。
@@ -36,7 +36,14 @@
 4. 保持 `pdfViewType` 为 `pdf.view`。
 5. 若自定义查看器不兼容，清空 `pdfViewType` 或使用编辑器默认打开。
 
-扩展不会复制 PDF。Zotero 中附件路径失效时，应在 Zotero 内修复附件。
+扩展不会复制附件。Zotero 中附件路径失效时，应在 Zotero 内修复附件。
+
+对于 Word、Excel、PowerPoint 和视频：
+
+- 先尝试“在编辑器中打开”。
+- 编辑器没有相应查看器时，使用“系统应用打开”。
+- MP4 是否能在编辑器内播放取决于宿主能力，扩展不内置播放器。
+- “复制附件地址”不依赖查看器，只要 Zotero 能解析路径即可使用。
 
 ## 4. 不显示中文译题或译文摘要
 
@@ -77,7 +84,7 @@ antigravity-ide --list-extensions --show-versions
 
 确认存在：
 
-`myfhs.zotero-library-bridge@1.3.0`
+`myfhs.zotero-library-bridge@1.4.0`
 
 若同时存在 `myfhs.antigravity-zotero-library`，卸载旧扩展后重新加载窗口，避免相同视图 ID 冲突。
 
@@ -91,4 +98,4 @@ antigravity-ide --list-extensions --show-versions
 - `zoterostyle.json` 只读解析
 - PDF 路径存在性检查和编辑器打开命令
 
-扩展不读取 `zotero.sqlite`，不写 Zotero 数据，不上传文献，不执行 PDF 内容解析。
+扩展不读取 `zotero.sqlite`，不写 Zotero 数据，不上传文献，不解析任何附件正文。

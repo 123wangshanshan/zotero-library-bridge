@@ -176,7 +176,7 @@ export async function showDiagnostics(dependencies: SetupDependencies): Promise<
     `PDF viewType：${current.get<string>("pdfViewType", "pdf.view")}`,
     `mathematic.vscode-pdf：${pdfExtension ? `${pdfExtension.packageJSON.version ?? "已安装"}${pdfExtension.isActive ? "（已激活）" : "（未激活）"}` : "未安装"}`,
     `自动刷新：${current.get<number>("autoRefreshSeconds", 20)} 秒`,
-    "权限边界：仅 GET Zotero 本地 API；不读写 zotero.sqlite；不复制或修改 PDF。"
+    "权限边界：仅 GET Zotero 本地 API；不读写 zotero.sqlite；不复制或修改任何附件。"
   ];
   dependencies.output.appendLine(""); // 插入空行；业务=分隔历史日志，范围=空字符串，默认=无，影响=无。
   dependencies.output.appendLine(lines.join("\n")); // 写入报告；参数业务=便于复制排障，范围=多行文本，默认=无，影响=包含本机路径但不含文献正文或密钥。

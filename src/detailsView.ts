@@ -1,14 +1,15 @@
 // detailsView.ts | 在 VS Code兼容侧边栏展示文献元数据、附件、笔记和批注 | Codex | 2026-07-26
 import { randomBytes } from "node:crypto"; // 引入随机数 API；业务=生成 Webview CSP nonce，范围=密码学随机字节，默认=无，影响=阻止未授权内联脚本执行。
 import * as vscode from "vscode"; // 引入扩展宿主 API；业务=注册 Webview View 和处理消息，范围=VS Code兼容 API，默认=无，影响=仅在扩展宿主运行。
+import { attachmentDisplayName, attachmentKind, attachmentTypeLabel, isPdfAttachment } from "./attachmentModel"; // 引入附件识别函数；业务=全部格式统一命名、分类和 PDF 批注筛选，范围=内部纯函数，默认=无，影响=非 PDF 不再隐藏。
+import type { AttachmentService } from "./attachmentService"; // 引入附件服务类型；业务=解析、打开和系统应用回退，范围=类型导入，默认=无，影响=详情不直接访问文件。
 import { creatorText, itemAbstract, itemOriginalAbstract, itemOriginalTitle, itemPublication, itemTitle, itemTranslatedAbstract, itemTranslatedTitle, itemYear } from "./libraryModel"; // 引入展示函数；业务=统一中英文标题摘要与其他元数据，范围=内部模块，默认=无，影响=树和详情采用同一翻译优先规则。
 import type { JournalMetricsService } from "./journalMetrics"; // 引入期刊指标服务；业务=读取 Zotero Style 只读缓存，范围=类型导入，默认=无，影响=运行时由构造参数注入。
 import type { LibraryRepository } from "./libraryRepository"; // 引入仓库类型；业务=读取条目子项，范围=类型导入，默认=无，影响=运行时由构造参数注入。
-import type { PdfService } from "./pdfService"; // 引入 PDF 服务类型；业务=打开指定附件，范围=类型导入，默认=无，影响=详情不重复实现路径解析。
 import type { ItemDetails, ResolvedAttachment, ZoteroItem } from "./types"; // 引入详情数据类型；业务=约束渲染输入，范围=类型导入，默认=无，影响=编译期安全。
 
 interface DetailsMessage {
-  type: "openPdf" | "copyAttachmentPath" | "openInZotero" | "openDoi" | "openAnnotation";
+  type: "openAttachment" | "openAttachmentExternal" | "copyAttachmentPath" | "openInZotero" | "openDoi" | "openAnnotation";
   attachmentKey?: string;
   annotationKey?: string;
   page?: string;
@@ -19,9 +20,9 @@ export class DetailsViewProvider implements vscode.WebviewViewProvider {
   private currentItem?: ZoteroItem;
   private renderToken = 0;
 
-  public constructor( // 业务目标=提供只读文献详情；关键参数与默认=repository/pdfService 必填；替换示例=测试可分别注入仓库和文件服务。
+  public constructor( // 业务目标=提供只读文献详情；关键参数与默认=repository/attachmentService 必填；替换示例=测试可分别注入仓库和文件服务。
     private readonly repository: LibraryRepository, // 业务=读取文献、附件、笔记与批注，范围=LibraryRepository，默认=无，影响=不直接访问数据库。
-    private readonly pdfService: PdfService, // 业务=解析并打开 PDF，范围=PdfService，默认=无，影响=统一降级与缓存行为。
+    private readonly attachmentService: AttachmentService, // 业务=解析并打开全部附件，范围=AttachmentService，默认=无，影响=统一编辑器与系统应用降级。
     private readonly journalMetrics: JournalMetricsService // 业务=读取 IF/Q区/SCI升级版，范围=只读 JSON 服务，默认=无，影响=文件异常时仅隐藏指标。
   ) {}
 
@@ -46,9 +47,10 @@ export class DetailsViewProvider implements vscode.WebviewViewProvider {
       this.view.webview.html = this.renderPlaceholder(`正在读取：${itemTitle(item)}`); // 显示加载状态；参数业务=反馈附件/批注请求，范围=安全标题，默认=无，影响=不阻塞树选择。
     }
 
-    const pdfItems = this.repository.getAttachments(item.key).filter((attachment) => attachment.data.contentType === "application/pdf"); // 读取 PDF 索引；参数业务=只解析可阅读附件，范围=附件数组，默认=[]，影响=非 PDF 在概览中计数但不 stat。
+    const attachmentItems = [...this.repository.getAttachments(item.key)]; // 读取全部附件；业务=显示 Excel、Word、TXT、HTML、媒体和未知文件，范围=附件数组，默认=[]，影响=每个本地附件最多一次路径解析。
+    const pdfItems = attachmentItems.filter(isPdfAttachment); // 筛选 PDF；参数业务=批注仅属于 PDF，范围=全部附件，默认=[]，影响=不把其他格式请求为批注父项。
     const [resolvedAttachments, journalMetricBadges] = await Promise.all([ // 并行读取附件和指标；业务=降低详情等待时间，范围=两个只读任务，默认=无，影响=总耗时取较慢任务。
-      Promise.all(pdfItems.map((attachment) => this.pdfService.resolveAttachment(attachment))), // 解析路径；参数业务=显示文件大小和状态，范围=PDF 数组，默认=[]，影响=单篇多个 PDF 同时请求本机 API。
+      Promise.all(attachmentItems.map((attachment) => this.attachmentService.resolveAttachment(attachment))), // 解析地址；参数业务=显示全部附件路径、URL、大小和状态，范围=附件数组，默认=[]，影响=同篇附件并行请求本机 API。
       this.journalMetrics.getBadges(itemPublication(item)) // 读取指标；参数业务=按期刊名查本地JSON，范围=期刊字符串，默认=[]，影响=不访问网络和数据库。
     ]);
     let notes: ZoteroItem[] = []; // 初始化笔记；业务=离线时保持空数组，范围=ZoteroItem[]，默认=[]，影响=不显示错误占位。
@@ -92,12 +94,20 @@ export class DetailsViewProvider implements vscode.WebviewViewProvider {
       return; // 无选择退出；业务=避免构造空 URI，范围=当前函数，默认=无，影响=无提示噪声。
     }
 
-    if (message.type === "openPdf" && message.attachmentKey) {
+    if (message.type === "openAttachment" && message.attachmentKey) {
       const attachment = this.repository.getAttachments(item.key).find((candidate) => candidate.key === message.attachmentKey); // 查找所属附件；参数业务=防止 Webview 传任意 key，范围=当前文献附件，默认=undefined，影响=只允许已加载对象。
       if (attachment) {
-        await this.pdfService.openAttachment(attachment); // 打开指定 PDF；参数业务=尊重用户附件选择，范围=ZoteroItem，默认=无，影响=在当前编辑器创建阅读标签页。
+        await this.attachmentService.openAttachment(attachment); // 打开指定附件；参数业务=尊重用户选择，范围=ZoteroItem，默认=无，影响=在当前编辑器或网页中打开。
       }
       return; // 结束消息；业务=避免继续匹配其他动作，范围=当前函数，默认=无，影响=一次点击只执行一次。
+    }
+
+    if (message.type === "openAttachmentExternal" && message.attachmentKey) {
+      const attachment = this.repository.getAttachments(item.key).find((candidate) => candidate.key === message.attachmentKey); // 查找所属附件；参数业务=防止 Webview 传任意 key，范围=当前文献附件，默认=undefined，影响=只允许当前条目附件。
+      if (attachment) {
+        await this.attachmentService.openAttachmentExternal(attachment); // 使用系统应用；参数业务=Office或视频明确交给 Windows 关联程序，范围=ZoteroItem，默认=无，影响=启动外部应用。
+      }
+      return; // 结束消息；业务=一次点击只执行系统打开，范围=当前函数，默认=无，影响=不会同时创建编辑器标签页。
     }
 
     if (message.type === "copyAttachmentPath" && message.attachmentKey) {
@@ -105,14 +115,15 @@ export class DetailsViewProvider implements vscode.WebviewViewProvider {
       if (!attachment) {
         return; // 非当前文献附件；业务=拒绝不可信 key，范围=当前函数，默认=无，影响=不访问路径。
       }
-      const resolved = await this.pdfService.resolveAttachment(attachment); // 重新验证路径；参数业务=复制最新附件地址，范围=ZoteroItem，默认=无，影响=只读 API/stat 并复用缓存。
-      if (!resolved.filePath) {
-        void vscode.window.showWarningMessage("该 PDF 尚未解析出本地附件地址。"); // 提示失败；参数业务=解释按钮结果，范围=固定字符串，默认=无，影响=不写剪贴板。
+      const resolved = await this.attachmentService.resolveAttachment(attachment); // 重新验证地址；参数业务=复制最新本地路径或网页 URL，范围=ZoteroItem，默认=无，影响=只读 API/stat 并复用缓存。
+      const targetAddress = resolved.filePath || resolved.externalUrl; // 选择可复制地址；业务=本地文件优先，范围=绝对路径/URL/undefined，默认=undefined，影响=链接附件也可复制。
+      if (!targetAddress) {
+        void vscode.window.showWarningMessage("该附件尚未解析出本地路径或网页地址。"); // 提示失败；参数业务=解释按钮结果，范围=固定字符串，默认=无，影响=不写剪贴板。
         return; // 无路径退出；业务=防止复制空文本，范围=当前函数，默认=无，影响=保留原剪贴板。
       }
-      await vscode.env.clipboard.writeText(resolved.filePath); // 写入剪贴板；参数业务=复制 Windows 绝对路径，范围=已验证附件路径，默认=无，影响=替换系统剪贴板文本。
-      void vscode.window.showInformationMessage("PDF 附件地址已复制。"); // 提示成功；参数业务=确认剪贴板写入，范围=固定字符串，默认=无，影响=一次性通知。
-      return; // 结束消息；业务=一次点击只复制路径，范围=当前函数，默认=无，影响=不会同时打开 PDF。
+      await vscode.env.clipboard.writeText(targetAddress); // 写入剪贴板；参数业务=复制 Windows 绝对路径或 http URL，范围=已验证地址，默认=无，影响=替换系统剪贴板文本。
+      void vscode.window.showInformationMessage("附件地址已复制。"); // 提示成功；参数业务=确认剪贴板写入，范围=固定字符串，默认=无，影响=一次性通知。
+      return; // 结束消息；业务=一次点击只复制地址，范围=当前函数，默认=无，影响=不会同时打开附件。
     }
 
     if (message.type === "openInZotero") {
@@ -152,11 +163,11 @@ export class DetailsViewProvider implements vscode.WebviewViewProvider {
     const originalAbstract = itemOriginalAbstract(item); // 读取原文摘要；业务=支持核对英文术语，范围=字符串，默认=""，影响=不覆盖中文主摘要。
     const originalAbstractHtml = translatedAbstract && originalAbstract && translatedAbstract !== originalAbstract ? `<details><summary>查看原文摘要</summary><div class="abstract original-abstract">${this.escapeHtml(originalAbstract)}</div></details>` : ""; // 生成原文摘要折叠区；业务=默认突出中文并按需查看英文，范围=安全 HTML，默认=""，影响=减少侧栏冗长。
     const journalMetricsHtml = details.journalMetrics.length > 0 ? `<div class="journal-metrics">${details.journalMetrics.map((badge) => `<span class="metric metric-${badge.tone}">${this.escapeHtml(badge.label)}</span>`).join("")}</div>` : ""; // 渲染期刊指标；业务=标题下显示IF/Q区/SCI升级版，范围=安全标签，默认=""，影响=无数据时不留空白。
-    const attachmentHtml = this.renderAttachments(details.attachments); // 渲染 PDF；参数业务=显示路径状态和打开按钮，范围=ResolvedAttachment[]，默认=空提示，影响=按钮传 attachment key。
+    const attachmentHtml = this.renderAttachments(details.attachments); // 渲染附件；参数业务=显示全部类型、地址和打开按钮，范围=ResolvedAttachment[]，默认=空提示，影响=按钮传 attachment key。
     const notesHtml = this.renderNotes(details.notes); // 渲染笔记；参数业务=显示纯文本摘要，范围=ZoteroItem[]，默认=空提示，影响=不执行笔记 HTML。
     const annotationsHtml = this.renderAnnotations(details.annotations); // 渲染批注；参数业务=显示页码和摘录，范围=ZoteroItem[]，默认=空提示，影响=按钮定位 Zotero。
-    const offlineBanner = details.offline ? '<div class="banner">当前为离线缓存；已解析路径的 PDF 仍可打开，笔记和批注可能不是最新版本。</div>' : ""; // 渲染离线提示；业务=避免把缓存误认为实时，范围=安全固定 HTML，默认=""，影响=在线时不占空间。
-    const doiButton = item.data.DOI || item.data.url ? '<button class="secondary" data-action="openDoi">打开 DOI / 网页</button>' : ""; // 渲染外链按钮；业务=无 PDF 时提供替代，范围=固定 HTML，默认=""，影响=仅有 DOI/URL 时显示。
+    const offlineBanner = details.offline ? '<div class="banner">当前为离线缓存；已解析路径的附件仍可打开，笔记和批注可能不是最新版本。</div>' : ""; // 渲染离线提示；业务=避免把缓存误认为实时，范围=安全固定 HTML，默认=""，影响=在线时不占空间。
+    const doiButton = item.data.DOI || item.data.url ? '<button class="secondary" data-action="openDoi">打开 DOI / 网页</button>' : ""; // 渲染外链按钮；业务=无本地附件时提供替代，范围=固定 HTML，默认=""，影响=仅有 DOI/URL 时显示。
 
     return `<!doctype html>
 <html lang="zh-CN">
@@ -174,7 +185,7 @@ export class DetailsViewProvider implements vscode.WebviewViewProvider {
   ${originalTitleHtml}
   ${journalMetricsHtml}
   <h2>${translatedAbstract ? "中文摘要" : "摘要"}</h2><div class="abstract">${this.escapeHtml(abstractText)}</div>${originalAbstractHtml}
-  <h2>PDF 附件</h2>${attachmentHtml}
+  <h2>附件（${details.attachments.length}）</h2>${attachmentHtml}
   <h2>文献信息</h2>
   <div class="meta">${authors}</div>
   <div class="meta">${publication} · ${year}${bibliographicLine ? ` · ${this.escapeHtml(bibliographicLine)}` : ""}</div>
@@ -201,16 +212,23 @@ export class DetailsViewProvider implements vscode.WebviewViewProvider {
 
   private renderAttachments(attachments: readonly ResolvedAttachment[]): string {
     if (attachments.length === 0) {
-      return '<p class="muted">该文献没有 PDF 附件。</p>'; // 返回空提示；业务=明确无 PDF，范围=固定 HTML，默认=无，影响=用户可使用 DOI/Zotero。
+      return '<p class="muted">该文献没有附件。</p>'; // 返回空提示；业务=明确无附件，范围=固定 HTML，默认=无，影响=用户可使用 DOI/Zotero。
     }
-    return attachments.map((attachment, index) => { // 遍历 PDF；业务=多附件分别选择，范围=ResolvedAttachment[]，默认=[]，影响=每项一个打开按钮。
-      const title = this.escapeHtml(attachment.item.data.title || attachment.item.data.filename || `PDF 附件 ${index + 1}`); // 生成附件名；参数业务=区分版本，范围=字符串，默认=序号，影响=不暴露空标题。
-      const pathText = attachment.filePath ? this.escapeHtml(attachment.filePath) : "尚未解析本地路径"; // 生成路径文本；业务=诊断链接附件，范围=安全字符串，默认=提示，影响=不创建可点击 file 链接。
-      const sizeText = typeof attachment.fileSize === "number" ? this.formatBytes(attachment.fileSize) : ""; // 格式化大小；业务=区分不同 PDF，范围=字节数/空，默认=""，影响=不读取文件内容。
-      const stateHtml = attachment.exists ? `<span class="muted">${this.escapeHtml(sizeText)}</span>` : `<span class="error">${this.escapeHtml(attachment.error || "文件不存在")}</span>`; // 渲染状态；业务=打开前明确有效性，范围=安全 HTML，默认=文件不存在，影响=错误附件按钮禁用。
-      const disabled = attachment.exists ? "" : " disabled"; // 生成禁用属性；业务=防止重复失败，范围=空串/disabled，默认=disabled，影响=不存在文件不可点击。
-      const copyDisabled = attachment.filePath ? "" : " disabled"; // 生成复制禁用属性；业务=只复制已解析路径，范围=空串/disabled，默认=disabled，影响=离线未解析附件不写空剪贴板。
-      return `<div class="entry"><div class="entry-title">${title}</div><div class="entry-path">${pathText}</div><div class="actions"><button data-action="openPdf" data-attachment-key="${this.escapeHtml(attachment.item.key)}"${disabled}>在编辑器中打开</button><button class="secondary" data-action="copyAttachmentPath" data-attachment-key="${this.escapeHtml(attachment.item.key)}"${copyDisabled}>复制附件地址</button>${stateHtml}</div></div>`; // 返回附件行；业务=打开、复制、路径和大小同屏，范围=安全 HTML，默认=无，影响=附件 key 经转义传回。
+    return attachments.map((attachment, index) => { // 遍历附件；业务=全部格式分别操作，范围=ResolvedAttachment[]，默认=[]，影响=每项最多三个按钮。
+      const title = this.escapeHtml(attachmentDisplayName(attachment.item, index)); // 生成附件名；参数业务=区分格式和版本，范围=字符串，默认=类型序号，影响=不显示空标题。
+      const typeLabel = this.escapeHtml(attachmentTypeLabel(attachment.item)); // 生成类型标签；参数业务=将 xlsx 显示为 Excel，范围=安全字符串，默认=附件，影响=快速识别。
+      const mimeType = this.escapeHtml(attachment.item.data.contentType || "未知 MIME"); // 生成 MIME；参数业务=诊断 Zotero 识别结果，范围=安全字符串，默认=未知 MIME，影响=不决定路径。
+      const targetAddress = attachment.filePath || attachment.externalUrl; // 选择显示地址；业务=本地绝对路径优先，范围=路径/URL/undefined，默认=undefined，影响=链接附件也有地址。
+      const pathText = targetAddress ? this.escapeHtml(targetAddress) : "尚未解析本地路径或网页地址"; // 生成地址文本；业务=路径完整可见，范围=安全字符串，默认=提示，影响=不创建可执行 file 链接。
+      const sizeText = typeof attachment.fileSize === "number" ? this.formatBytes(attachment.fileSize) : ""; // 格式化大小；业务=区分多个文件，范围=字节数/空，默认=""，影响=不读取文件内容。
+      const canOpen = attachment.exists || Boolean(attachment.externalUrl); // 判断可打开；业务=本地存在或网页 URL 都允许，范围=布尔值，默认=false，影响=无效附件禁用按钮。
+      const stateHtml = canOpen ? `<span class="muted">${this.escapeHtml(sizeText)}</span>` : `<span class="error">${this.escapeHtml(attachment.error || "附件不可用")}</span>`; // 渲染状态；业务=打开前明确有效性，范围=安全 HTML，默认=附件不可用，影响=错误不阻断其他项。
+      const disabled = canOpen ? "" : " disabled"; // 生成禁用属性；业务=防止重复失败，范围=空串/disabled，默认=disabled，影响=无目标不可点击。
+      const copyDisabled = targetAddress ? "" : " disabled"; // 生成复制禁用属性；业务=只复制已解析地址，范围=空串/disabled，默认=disabled，影响=不写空剪贴板。
+      const kind = attachmentKind(attachment.item); // 读取类别；业务=网页只显示一次打开按钮，范围=AttachmentKind，默认=other，影响=本地文件保留编辑器和系统两种入口。
+      const primaryButtonLabel = kind === "link" ? "打开网页" : "在编辑器中打开"; // 生成主按钮文案；业务=避免网页误称编辑器打开，范围=两个固定字符串，默认=编辑器中打开，影响=只改显示。
+      const externalButton = kind === "link" ? "" : `<button class="secondary" data-action="openAttachmentExternal" data-attachment-key="${this.escapeHtml(attachment.item.key)}"${disabled}>系统应用打开</button>`; // 生成系统按钮；业务=本地文件明确选择 Windows 关联程序，范围=安全 HTML/空，默认=空，影响=网页不出现重复按钮。
+      return `<div class="entry"><div class="entry-title"><span class="tag">${typeLabel}</span>${title}</div><div class="muted">${mimeType}</div><div class="entry-path">${pathText}</div><div class="actions"><button data-action="openAttachment" data-attachment-key="${this.escapeHtml(attachment.item.key)}"${disabled}>${primaryButtonLabel}</button>${externalButton}<button class="secondary" data-action="copyAttachmentPath" data-attachment-key="${this.escapeHtml(attachment.item.key)}"${copyDisabled}>复制附件地址</button>${stateHtml}</div></div>`; // 返回附件行；业务=类型、MIME、地址、打开和复制同屏，范围=安全 HTML，默认=无，影响=附件 key 经转义传回。
     }).join(""); // 合并附件；参数业务=形成连续列表，范围=HTML 数组，默认=""，影响=保持 Zotero 附件顺序。
   }
 

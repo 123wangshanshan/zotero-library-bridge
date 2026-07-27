@@ -111,6 +111,7 @@ export interface FilterState {
 export interface ResolvedAttachment {
   item: ZoteroItem;
   filePath?: string;
+  externalUrl?: string;
   fileSize?: number;
   exists: boolean;
   error?: string;

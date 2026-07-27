@@ -8,14 +8,14 @@
 
 ## 2. 新安装
 
-1. 安装 `zotero-library-bridge-1.3.0.vsix`。
+1. 安装 `zotero-library-bridge-1.4.0.vsix`。
 2. 重新加载编辑器窗口。
 3. 启动 Zotero。
 4. 执行“Zotero 文献库：配置向导”。
 5. 选择“自动检测并应用”。
 6. 执行“Zotero 文献库：诊断连接”，确认 API、程序和数据目录状态。
 7. 执行“刷新 Zotero 文库”。
-8. 选择一篇含 PDF 的文献，验证详情、复制附件地址和打开 PDF。
+8. 选择一篇含 PDF、Excel、Word、TXT 或 HTML 的文献，验证详情、复制附件地址和两种打开方式。
 
 ## 3. 从 1.2.0 迁移
 
@@ -40,14 +40,14 @@
 Visual Studio Code：
 
 ```powershell
-code --install-extension ".\zotero-library-bridge-1.3.0.vsix" --force
+code --install-extension ".\zotero-library-bridge-1.4.0.vsix" --force
 code --uninstall-extension myfhs.antigravity-zotero-library
 ```
 
 Antigravity IDE：
 
 ```powershell
-antigravity-ide --install-extension ".\zotero-library-bridge-1.3.0.vsix" --force
+antigravity-ide --install-extension ".\zotero-library-bridge-1.4.0.vsix" --force
 antigravity-ide --uninstall-extension myfhs.antigravity-zotero-library
 ```
 
@@ -76,4 +76,4 @@ antigravity-ide --uninstall-extension myfhs.antigravity-zotero-library
 
 ## 6. 卸载
 
-卸载扩展不会修改 Zotero 数据、PDF、标签、翻译字段、笔记或批注。需要清除离线缓存时，再删除对应编辑器用户目录中的扩展 `globalStorage/myfhs.zotero-library-bridge`。
+卸载扩展不会修改 Zotero 数据、任何附件、标签、翻译字段、笔记或批注。需要清除离线缓存时，再删除对应编辑器用户目录中的扩展 `globalStorage/myfhs.zotero-library-bridge`。

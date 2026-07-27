@@ -33,5 +33,5 @@ body:
     attributes:
       label: 数据边界
       options:
-        - label: 该建议可以在不直接修改 zotero.sqlite、不上传个人文献和不写入 PDF 的前提下实现。
+        - label: 该建议可以在不直接修改 zotero.sqlite、不上传个人文献和不写入附件的前提下实现。
           required: true

@@ -1,6 +1,6 @@
 # Zotero Library Bridge
 
-在 Visual Studio Code、Antigravity IDE 及其他兼容 VS Code Extension API 的桌面编辑器中，只读浏览 Zotero 个人文库并打开本地 PDF。
+在 Visual Studio Code、Antigravity IDE 及其他兼容 VS Code Extension API 的桌面编辑器中，只读浏览 Zotero 个人文库，显示全部附件的真实地址并一键打开。
 
 > 本项目是独立第三方开源项目，与 Zotero 官方及 Corporation for Digital Scholarship 无隶属、授权或合作关系。Zotero 为其权利人的注册商标。
 
@@ -12,9 +12,12 @@
 - 提供“全部文献”“最近添加”“未分类文献”虚拟目录。
 - 读取 Zotero `extra` 中的 `titleTranslation` 和 `abstractTranslation`，优先显示中文译题与译文摘要。
 - 保留原文标题，原文摘要可折叠查看；中英文内容均可搜索。
-- 文献详情顺序固定为“标题 → 期刊指标 → 摘要 → PDF → 其他元数据”。
+- 文献详情顺序固定为“标题 → 期刊指标 → 摘要 → 全部附件 → 其他元数据”。
 - 自动发现 Zotero Style 的 `zoterostyle.json`，只读显示 IF、Q 区和 SCI 升级版分区。
-- 多 PDF 明确列出，支持在编辑器中打开和复制本地绝对路径。
+- 显示 PDF、Word、Excel、PowerPoint、TXT、Markdown、CSV、HTML、图片、压缩包、音视频及未知格式附件。
+- 每个本地附件显示 Zotero 解析出的 Windows 绝对路径、MIME、格式和大小，并支持一键复制。
+- 本地附件可选择“在编辑器中打开”或“系统应用打开”；网页附件可复制 URL 并在浏览器打开。
+- PDF 继续优先使用配置的 PDF 查看器；其他格式先由编辑器打开，缺少可用查看器时回退 Windows 默认应用。
 - 支持标题、摘要、作者、年份、期刊、DOI、URL 和标签搜索。
 - 多标签采用 AND 筛选。
 - 支持 Zotero 条目定位、DOI/网页打开和 PDF 批注定位。
@@ -29,12 +32,13 @@
 | Antigravity IDE | `1.107.0` 已验证 |
 | Zotero | 本地 API v3；Zotero 7–9 适用，Zotero 9.0.6 已验证 |
 | PDF 查看器 | 推荐 `mathematic.vscode-pdf`；缺失时回退编辑器默认打开方式 |
+| Office/媒体 | 是否能在编辑器内预览取决于已安装扩展；始终可尝试交给 Windows 默认应用 |
 
 Zotero 必须与编辑器运行在同一台计算机。扩展不连接 Zotero 云端 API，也不支持远程 SSH 宿主访问本机 Zotero。
 
 ## 安装
 
-1. 从 [GitHub Releases](https://github.com/123wangshanshan/zotero-library-bridge/releases/latest) 下载 `zotero-library-bridge-1.3.0.vsix`。
+1. 从 [GitHub Releases](https://github.com/123wangshanshan/zotero-library-bridge/releases/latest) 下载 `zotero-library-bridge-1.4.0.vsix`。
 2. 在编辑器的扩展视图中执行“从 VSIX 安装”。
 3. 选择下载的 VSIX，安装后重新加载编辑器窗口。
 
@@ -43,13 +47,13 @@ Zotero 必须与编辑器运行在同一台计算机。扩展不连接 Zotero �
 Visual Studio Code：
 
 ```powershell
-code --install-extension ".\zotero-library-bridge-1.3.0.vsix" --force
+code --install-extension ".\zotero-library-bridge-1.4.0.vsix" --force
 ```
 
 Antigravity IDE：
 
 ```powershell
-antigravity-ide --install-extension ".\zotero-library-bridge-1.3.0.vsix" --force
+antigravity-ide --install-extension ".\zotero-library-bridge-1.4.0.vsix" --force
 ```
 
 安装后点击活动栏中的“Zotero 文献库”。
@@ -68,7 +72,7 @@ antigravity-ide --install-extension ".\zotero-library-bridge-1.3.0.vsix" --force
 - Zotero 数据目录：Zotero profile 的 `prefs.js` → 用户目录下的默认 `Zotero` 目录。
 - 期刊指标：用户设置 → 数据目录中的 `zoterostyle.json` → 便携安装候选。
 
-未安装 Zotero Style 时，期刊指标区自动隐藏，不影响文献树、翻译字段和 PDF。
+未安装 Zotero Style 时，期刊指标区自动隐藏，不影响文献树、翻译字段和附件。
 
 ## 主要命令
 
@@ -80,6 +84,7 @@ antigravity-ide --install-extension ".\zotero-library-bridge-1.3.0.vsix" --force
 | `搜索 Zotero 文献` | 跨中英文元数据检索 |
 | `按 Zotero 标签筛选` | 多标签 AND 筛选 |
 | `清除 Zotero 筛选` | 恢复完整文库 |
+| `打开 Zotero 附件` | 选择任意格式附件并打开 |
 | `启动 Zotero` | 使用自动发现路径或 `zotero://` 协议启动 |
 
 ## 可选设置
@@ -106,7 +111,7 @@ antigravity-ide --install-extension ".\zotero-library-bridge-1.3.0.vsix" --force
 - `baseUrl` 只允许 loopback 地址。
 - Node 原生 HTTP 直连 Zotero，不继承系统代理。
 - 不读取或修改 `zotero.sqlite`。
-- 不复制、移动、重命名或写入 PDF。
+- 不复制、移动、重命名或写入任何附件。
 - 不上传文献元数据、摘要、批注或附件。
 - 缓存仅保存在当前编辑器的扩展 `globalStorage`。
 

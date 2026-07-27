@@ -42,10 +42,10 @@ export class LibraryRepository {
   public hydrate(snapshot: LibrarySnapshot, source: "cache" | "live"): void {
     this.collections = snapshot.collections; // 替换集合；业务=采用完整快照，范围=数组，默认=[]，影响=旧集合一次性失效。
     this.items = snapshot.items; // 替换文献；业务=采用完整快照，范围=数组，默认=[]，影响=树不会看到半刷新数据。
-    this.attachments = snapshot.attachments; // 替换附件索引；业务=准确判断 PDF，范围=附件数组，默认=[]，影响=无须逐篇请求。
+    this.attachments = snapshot.attachments; // 替换附件索引；业务=显示全部文件类型并判断 PDF，范围=附件数组，默认=[]，影响=无须逐篇请求。
     this.attachmentPaths = snapshot.attachmentPaths ?? {}; // 恢复已解析路径；业务=离线打开 PDF，范围=键值表，默认={}，影响=只缓存曾成功解析的路径。
     this.collectionsByParent = buildCollectionChildren(this.collections); // 重建目录映射；参数业务=支持多级树，范围=集合数组，默认=[]，影响=一次 O(n)。
-    this.attachmentsByParent = this.indexAttachments(this.attachments); // 重建附件映射；参数业务=O(1) 查询 PDF，范围=附件数组，默认=[]，影响=一次 O(n)。
+    this.attachmentsByParent = this.indexAttachments(this.attachments); // 重建附件映射；参数业务=O(1) 查询全部附件，范围=附件数组，默认=[]，影响=一次 O(n)。
     this.childCache.clear(); // 清除旧子项；业务=避免笔记/批注版本过期，范围=当前 Map，默认=空，影响=下次选择文献重新请求。
     this.currentState = { libraryVersion: snapshot.libraryVersion, loadedAt: snapshot.savedAt, connected: source === "live", source }; // 更新状态；业务=标识缓存或在线，范围=LibraryState，默认=无，影响=界面显示准确来源。
     this.emitChange(); // 通知视图；参数=无，默认=无，影响=树和详情立即重绘。
@@ -56,7 +56,7 @@ export class LibraryRepository {
       const [collectionsResponse, itemsResponse, attachmentsResponse] = await Promise.all([ // 并行读取三类资源；业务=降低首次加载时延，范围=三个 GET 分页任务，默认=无，影响=约取最大任务耗时而非总和。
         this.api.getAll<ZoteroCollection>("/users/0/collections"), // 读取全部文献集；参数业务=建立层级，范围=API 路径，默认页长100，影响=当前 20 个只需 1 页。
         this.api.getAll<ZoteroItem>("/users/0/items/top"), // 读取顶层文献；参数业务=建立主索引，范围=API 路径，默认页长100，影响=当前 261 个约 3 页。
-        this.api.getAll<ZoteroItem>("/users/0/items?itemType=attachment") // 读取附件；参数业务=准确判断 PDF，范围=attachment 类型，默认页长100，影响=请求数随附件数线性分页。
+        this.api.getAll<ZoteroItem>("/users/0/items?itemType=attachment") // 读取附件；参数业务=索引 PDF、Office、文本、HTML和媒体，范围=attachment 类型，默认页长100，影响=请求数随附件数线性分页。
       ]);
       const libraryVersion = Math.max(collectionsResponse.libraryVersion, itemsResponse.libraryVersion, attachmentsResponse.libraryVersion); // 选择最新版本；参数业务=统一缓存版本，范围=非负整数，默认=0，影响=任一端点更新均触发新版本。
       const snapshot: LibrarySnapshot = { // 构建完整快照；业务=原子替换与落盘，范围=LibrarySnapshot，默认=无，影响=只包含只读元数据和本地路径缓存。
@@ -65,8 +65,8 @@ export class LibraryRepository {
         savedAt: new Date().toISOString(), // 保存时间；业务=显示缓存新鲜度，范围=ISO 时间，默认=当前时间，影响=不参与 Zotero 排序。
         collections: collectionsResponse.data, // 文献集；业务=树层级，范围=数组，默认=[]，影响=完整替换。
         items: itemsResponse.data, // 顶层文献；业务=目录与搜索，范围=数组，默认=[]，影响=完整替换。
-        attachments: attachmentsResponse.data, // 附件；业务=PDF 索引，范围=数组，默认=[]，影响=完整替换。
-        attachmentPaths: this.attachmentPaths // 已解析路径；业务=保留离线打开能力，范围=键值表，默认={}，影响=不会重新写 PDF。
+        attachments: attachmentsResponse.data, // 附件；业务=全部格式索引，范围=数组，默认=[]，影响=完整替换。
+        attachmentPaths: this.attachmentPaths // 已解析路径；业务=保留离线打开能力，范围=键值表，默认={}，影响=不会改写附件。
       }; // 结束快照对象。
       this.hydrate(snapshot, "live"); // 应用在线快照；参数业务=一次性刷新 UI，范围=快照/live，默认=无，影响=connected 变为 true。
       return snapshot; // 返回快照；业务=调用方持久化缓存，范围=LibrarySnapshot，默认=无，影响=不再发请求。
@@ -104,7 +104,7 @@ export class LibraryRepository {
   }
 
   public getAttachments(itemKey: string): readonly ZoteroItem[] {
-    return this.attachmentsByParent.get(itemKey) ?? []; // 返回附件；业务=详情和 PDF 打开，范围=附件数组，默认=[]，影响=O(1) 查询。
+    return this.attachmentsByParent.get(itemKey) ?? []; // 返回附件；业务=详情和全部格式打开，范围=附件数组，默认=[]，影响=O(1) 查询。
   }
 
   public getItemsForCollection( // 业务目标=返回目录内过滤排序后的文献；关键参数与默认=由界面状态传入；替换示例=虚拟目录调用 getVirtualItems。
@@ -158,7 +158,7 @@ export class LibraryRepository {
       if (!parentKey) {
         continue; // 跳过顶层附件；业务=避免错误归类，范围=当前循环，默认=无，影响=附件仍保留在原始数组。
       }
-      const siblings = index.get(parentKey) ?? []; // 读取同父附件；业务=累加多个 PDF，范围=数组，默认=[]，影响=首次创建。
+      const siblings = index.get(parentKey) ?? []; // 读取同父附件；业务=累加多个不同格式文件，范围=数组，默认=[]，影响=首次创建。
       siblings.push(attachment); // 添加附件；参数业务=完整保留，范围=ZoteroItem，默认=无，影响=详情按 API 顺序列出。
       index.set(parentKey, siblings); // 写回索引；参数业务=保存父子关系，范围=Map，默认=无，影响=后续 O(1)。
     }
